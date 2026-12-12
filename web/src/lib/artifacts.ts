@@ -20,6 +20,13 @@ export function importReady(v: Pick<ArtifactVersion, "import">): boolean {
   return !v.import || v.import.status === "imported"
 }
 
+// The file server serves a version in five publish states and answers NOT_FOUND for anything
+// else, copying included (internal/k8s/browse.go artifactScope); an unknown state browses
+// nothing. importReady on top is the page's own narrowing: nobody browses half-imported data.
+export function browsableVersion(v: VersionLike): boolean {
+  return importReady(v) && ["approved", "private", "pending_approval", "rejected", "failed"].includes(v.status)
+}
+
 // ArtifactBinding: the group branch demands an approved version; the me/ branch would bind any
 // publish status of a personal version. Offering private versions only to their creator is the
 // caller's knowledge, so the sheet composes it on top of this predicate.

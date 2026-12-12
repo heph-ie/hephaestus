@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import {
-  artifactDeleteBlocked, bindableVersion, importReady, importableVersion, publishableVersion,
-  recoverableVersion, uploadableVersion, versionAdvancing, versionDeletable, withdrawableVersion,
+  artifactDeleteBlocked, bindableVersion, browsableVersion, importReady, importableVersion,
+  publishableVersion, recoverableVersion, uploadableVersion, versionAdvancing, versionDeletable,
+  withdrawableVersion,
 } from "./artifacts"
 
 // The contract table the store tests run on drives the web predicates too: same samples, same
@@ -33,7 +34,7 @@ test.each(spec.cases.map((c) => [c.id, c] as const))("contract %s", (_, c) => {
   const e = c.expect.web
   const actor = { creator: c.actor.creator, owned: c.actor.owned }
   const ready = importReady(version)
-  expect(ready, "browse").toBe(e.browse)
+  expect(browsableVersion(version), "browse").toBe(e.browse)
   // The sheet offers private versions of personal artifacts to their creator alone.
   expect(bindableVersion(version, artifact.owner) && (version.status === "approved" || actor.creator), "bindable").toBe(e.bindable)
   expect(actor.owned && publishableVersion(version), "publishable").toBe(e.publishable)

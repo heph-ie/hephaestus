@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ApiError, get, messageOf, mutate, resource, useGroupQuery, useQuery, withGroup } from "@/lib/api"
-import { artifactDeleteBlocked, bindableVersion, importReady, importableVersion, publishableVersion, recoverableVersion, uploadableVersion, versionAdvancing, versionDeletable, withdrawableVersion, type ArtifactVersion } from "@/lib/artifacts"
+import { artifactDeleteBlocked, bindableVersion, browsableVersion, importReady, importableVersion, publishableVersion, recoverableVersion, uploadableVersion, versionAdvancing, versionDeletable, withdrawableVersion, type ArtifactVersion } from "@/lib/artifacts"
 import type { PageProps } from "./overview"
 import { formatBytes } from "@/lib/format"
 
@@ -342,7 +342,7 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
               const withdraw = withdrawableVersion(v, a)
               const deletable = a.owned && versionDeletable(v)
               const actions = <div className="flex justify-end gap-1">
-                {ready && <FileBrowser key={JSON.stringify([v.id, group])}
+                {browsableVersion(v) && <FileBrowser key={JSON.stringify([v.id, group])}
                   endpoint={`${resource("artifact-versions", v.id)}/files`} group={group}
                   label="Browse" title={`${a.name} v${v.version} files`} />}
                 {(workload || upload || recover || importable || publish || withdraw || deletable) && <DropdownMenu>
