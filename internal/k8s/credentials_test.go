@@ -234,3 +234,27 @@ func TestWorkloadOwnerLive(t *testing.T) {
 		}
 	}
 }
+
+// Informers that have never synced answer nothing about an owner: the mounted Secret stays
+// until the cache can vouch one way or the other.
+func TestWorkloadOwnerLiveKeepsSecretsBeforeSync(t *testing.T) {
+	ctx := t.Context()
+	kueueCfg := &config.Config{Tenant: config.Tenant{KueueAPIVersion: "kueue.x-k8s.io/v1beta1"}}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		JobSets: "JobSetList", Workflows: "WorkflowList",
+		(&dependencies{cfg: kueueCfg}).workloadResource(): "WorkloadList",
+	})
+	manager := New(fake.NewSimpleClientset(), dyn, kueueCfg)
+	if err := manager.Observer.ConfigureWorkloadCache(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []meta.OwnerReference{
+		{Kind: jobSetKind, APIVersion: jobSetVersion, Name: "running", UID: "uid-running"},
+		{Kind: "Workflow", APIVersion: workflowVersion, Name: "flowing", UID: "uid-flowing"},
+		{Kind: "Deployment", APIVersion: "apps/v1", Name: "live", UID: "uid-live"},
+	} {
+		if !manager.Observer.workloadOwnerLive("u-alice", owner) {
+			t.Errorf("unsynced cache declared %s %s dead", owner.Kind, owner.Name)
+		}
+	}
+}
