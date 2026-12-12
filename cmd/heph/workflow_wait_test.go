@@ -72,7 +72,9 @@ func TestWorkflowWaitCLI(t *testing.T) {
 		{name: "succeeded", status: "Succeeded", args: wait, requests: []string{get, get}},
 		{name: "failed", status: "Failed", diagnostic: "Failed", args: wait, requests: []string{get, get}},
 		{name: "error", status: "Error", diagnostic: "Error", args: wait, requests: []string{get, get}},
-		{name: "submit-wait", status: "Succeeded", args: submitWait, requests: []string{post, get, get}},
+		// The wait pins the submitted run: the first window already carries the uid the
+		// submission returned.
+		{name: "submit-wait", status: "Succeeded", args: submitWait, requests: []string{post, get + "&uid=u1", get + "&uid=u1"}},
 		{name: "submit-async", status: "Running", args: submit, requests: []string{post}},
 		// A --uid names the run in every window, so a continued wait cannot follow a rebuild.
 		{name: "uid", status: "Succeeded", args: append(slices.Clone(wait), "--uid=u1"),
@@ -80,7 +82,7 @@ func TestWorkflowWaitCLI(t *testing.T) {
 		// A local timeout prints the latest state, exits 124, and stops before another
 		// window: the deadline is checked between windows, so the first window is the
 		// smallest the server accepts.
-		{name: "timeout", diagnostic: "timed out", code: 124, status: "Running", args: append(slices.Clone(submitWait), "--wait-timeout=200ms"), requests: []string{post, get1}},
+		{name: "timeout", diagnostic: "timed out", code: 124, status: "Running", args: append(slices.Clone(submitWait), "--wait-timeout=200ms"), requests: []string{post, get1 + "&uid=u1"}},
 		{name: "interrupt", diagnostic: "waiting for workflow", args: wait, requests: []string{get}, blockWait: true, interrupt: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,6 +109,7 @@ func TestWorkflowWaitCLI(t *testing.T) {
 				case request == post:
 					time.Sleep(tc.submitDelay)
 					w.WriteHeader(http.StatusCreated)
+					fmt.Fprint(w, `{"name":"pipe","uid":"u1","status":"Running","created_at":"2026-12-03T00:00:00Z","nodes":[]}`)
 				case r.Method == http.MethodGet && r.URL.Path == "/api/v1/workflows/pipe/wait":
 					select {
 					case waiting <- struct{}{}:
