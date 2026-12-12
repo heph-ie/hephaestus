@@ -90,3 +90,40 @@ func TestRepeatedArrearsChecksEmitOnlyOnTransitions(t *testing.T) {
 		t.Fatalf("a tenant outside the group received %+v, %v", events, err)
 	}
 }
+
+// A transaction that rolls back commits nothing, so its pending signals die with it: only a
+// committed transaction wakes the subscribers.
+func TestEventRollbackDoesNotWakeSubscribers(t *testing.T) {
+	ctx := t.Context()
+	db, err := Open(ctx, "sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	wake, unsubscribe := db.SubscribeEvents("alice")
+	defer unsubscribe()
+
+	rollback, err := db.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.events.queue(rollback, "alice")
+	db.events.finish(rollback, false)
+	select {
+	case <-wake:
+		t.Fatal("a rolled-back transaction woke the subscriber")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	commit, err := db.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.events.queue(commit, "alice")
+	db.events.finish(commit, true)
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("the committed transaction did not wake the subscriber")
+	}
+}
