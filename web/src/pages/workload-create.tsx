@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { get, mutate, useGroupQuery, useQuery, withGroup } from "@/lib/api"
-import { importReady } from "@/lib/artifacts"
+import { bindableVersion } from "@/lib/artifacts"
 import { formatCPU, formatCredits, formatMemory, number } from "@/lib/format"
 import { readSecrets } from "./secrets"
 import type { CloneConfig, DatasetInfo, FlavorInfo, ImageInfo, JobInfo, WorkflowInfo } from "@/lib/types"
@@ -43,11 +43,8 @@ async function bindingArtifacts(group?: string, signal?: AbortSignal) {
 
 function artifactOptions(items: Artifact[]) {
   // A group-scoped listing shows the caller only their own private versions, so the creator
-  // check the artifact sheet makes is implied here; the server's me/ branch would take any
-  // publish status, and the form offers private and approved only.
-  return items.flatMap((item) => item.versions.filter((version) =>
-    importReady(version) && (version.status === "approved" ||
-      (version.status === "private" && !item.owner.startsWith("group/"))))
+  // check the artifact sheet makes is implied here.
+  return items.flatMap((item) => item.versions.filter((version) => bindableVersion(version, item.owner))
     .map((version) => ({ value: `${version.status === "private" ? "me" : item.owner}/${item.name}@v${version.version}` })))
 }
 
