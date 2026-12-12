@@ -103,23 +103,33 @@ func TestEventRollbackDoesNotWakeSubscribers(t *testing.T) {
 	wake, unsubscribe := db.SubscribeEvents("alice")
 	defer unsubscribe()
 
+	// The scenario is a rollback: queue a signal on the transaction and then roll the
+	// transaction back — the pool's single sqlite connection goes back to the pool and no
+	// signal may fire.
 	rollback, err := db.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	db.events.queue(rollback, "alice")
 	db.events.finish(rollback, false)
+	if err := rollback.Rollback(); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-wake:
 		t.Fatal("a rolled-back transaction woke the subscriber")
 	case <-time.After(100 * time.Millisecond):
 	}
 
+	// The committed twin signals exactly once.
 	commit, err := db.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	db.events.queue(commit, "alice")
+	if err := commit.Commit(); err != nil {
+		t.Fatal(err)
+	}
 	db.events.finish(commit, true)
 	select {
 	case <-wake:

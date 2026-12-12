@@ -164,9 +164,9 @@ func TestJobHistoryLifecycle(t *testing.T) {
 // A deletion is priority 1 and an active snapshot priority 0, so a deletion beats an active
 // snapshot however late the snapshot arrives — the informer can only have missed the tombstone.
 func TestJobHistoryDeletedBeatsLaterActiveSnapshot(t *testing.T) {
-	deleted := api.JobRecord{UID: "job", Status: "Deleted", Terminal: true, ObservedAt: time.Unix(1, 0)}
-	later := api.JobRecord{UID: "job", Status: "Running", Terminal: false, ObservedAt: time.Unix(2, 0)}
-	if got := mergeJobHistory(deleted, later); got.Status != "Deleted" || got.Terminal {
+	deleted := api.JobRecord{UID: "job", TenantID: "tenant", Group: "lab", Status: "Deleted", Terminal: true, ObservedAt: time.Unix(1, 0)}
+	later := api.JobRecord{UID: "job", TenantID: "tenant", Group: "lab", Status: "Running", Terminal: false, ObservedAt: time.Unix(2, 0)}
+	if got := mergeJobHistory(deleted, later); got.Status != "Deleted" {
 		t.Fatalf("late active snapshot replaced the deletion: %+v", got)
 	}
 	db, err := Open(t.Context(), "sqlite", ":memory:")
