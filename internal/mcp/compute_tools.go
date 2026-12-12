@@ -51,7 +51,7 @@ func addComputeTools(s *sdk.Server, c Service) {
 	AddTool(s, "start_devpod", "Start a stopped DevPod", func(ctx context.Context, in jobInput) (api.DevPodInfo, error) {
 		return c.StartDevPod(ctx, in.Name)
 	})
-	AddTool(s, "wait_for_devpod", "Wait for a development pod to run or stop, or return its latest status at the timeout", func(ctx context.Context, in struct {
+	AddTool(s, "wait_for_devpod", "Wait until a DevPod settles — Running or Failed, or Stopped with any stop_reason, which settles even when the status field disagrees — or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to create the DevPod again. After a stop, stop_reason and admission say why, get_devpod_logs reads the pod when there is one, and start_devpod resumes a manual or max_runtime stop", func(ctx context.Context, in struct {
 		Name           string `json:"name"`
 		UID            string `json:"uid,omitempty" jsonschema:"Expected live DevPod UID"`
 		TimeoutSeconds int    `json:"timeout_seconds" jsonschema:"Maximum wait in seconds (1 to 300; a timeout returns the latest status)"`
@@ -88,7 +88,7 @@ func addComputeTools(s *sdk.Server, c Service) {
 		return listOf(workflows), err
 	})
 	AddTool(s, "get_workflow", "Read an Argo workflow and its node status", func(ctx context.Context, in jobInput) (api.WorkflowInfo, error) { return c.GetWorkflow(ctx, in.Name) })
-	AddTool(s, "wait_for_workflow", "Wait for an Argo workflow to finish or return its latest status at the timeout", func(ctx context.Context, in struct {
+	AddTool(s, "wait_for_workflow", "Wait until an Argo workflow reaches Succeeded, Failed or Error — Error is terminal — or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to submit the workflow again. On a failed run the workflow's nodes carry the messages that say what broke", func(ctx context.Context, in struct {
 		Name           string `json:"name"`
 		UID            string `json:"uid,omitempty" jsonschema:"Expected live workflow UID; a rebuild under the same name refuses the wait"`
 		TimeoutSeconds int    `json:"timeout_seconds" jsonschema:"Maximum wait in seconds (1 to 300; a timeout returns the latest status)"`
