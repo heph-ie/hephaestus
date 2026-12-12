@@ -25,6 +25,10 @@ type jobWaitInput struct {
 	Name           string `json:"name"`
 	TimeoutSeconds int    `json:"timeout_seconds" jsonschema:"Maximum wait in seconds (1 to 300; a timeout returns the latest status)"`
 }
+
+// WaitJobDescription is the wait contract the tool publishes; the discovery test pins it.
+const WaitJobDescription = "Wait until a job reaches Succeeded or Failed, or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to submit the job again. After a failure the job's pods carry their reasons and get_job_logs reads what they printed"
+
 type eventsInput struct {
 	After int64 `json:"after,omitempty" jsonschema:"Return events with IDs greater than this cursor"`
 	Limit int   `json:"limit,omitempty"`
@@ -166,7 +170,7 @@ func NewServer(c Service, registerSubmissions func(*sdk.Server)) *sdk.Server {
 	AddTool(server, "get_job", "Read job, pod, and Kueue admission status", func(ctx context.Context, in jobInstanceInput) (api.JobInfo, error) {
 		return c.GetJob(api.WithExpectedJobUID(ctx, in.UID), in.Name)
 	})
-	AddTool(server, "wait_for_job", "Wait until a job reaches Succeeded or Failed, or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to submit the job again. After a failure the job's pods carry their reasons and get_job_logs reads what they printed", func(ctx context.Context, in jobWaitInput) (api.JobInfo, error) {
+	AddTool(server, "wait_for_job", WaitJobDescription, func(ctx context.Context, in jobWaitInput) (api.JobInfo, error) {
 		if _, err := api.MCPWaitTimeout(in.TimeoutSeconds); err != nil {
 			return api.JobInfo{}, err
 		}

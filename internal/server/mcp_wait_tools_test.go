@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/heph-ie/hephaestus/internal/client"
 	"github.com/heph-ie/hephaestus/internal/config"
 	"github.com/heph-ie/hephaestus/internal/k8s"
+	"github.com/heph-ie/hephaestus/internal/mcp"
 	"github.com/heph-ie/hephaestus/internal/mcp/stdio"
 	"github.com/heph-ie/hephaestus/internal/tenant"
 	"github.com/heph-ie/hephaestus/pkg/api"
@@ -232,6 +235,131 @@ func TestMCPWaitForJob(t *testing.T) {
 			}
 			if done.Status != "Succeeded" {
 				t.Fatalf("done wait = %+v", done)
+			}
+		})
+	}
+}
+
+// Tool discovery carries the wait contract to agents: the descriptions of all three wait
+// tools are the published strings, verbatim.
+func TestMCPWaitToolDescriptions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cfg, err := config.Load("../../configs/server.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Tenant.AutoApprove = true
+	cfg.Auth.DevStaticTokens = map[string]string{"alice-token": "alice"}
+	verifier, err := auth.NewStaticVerifier(cfg.Auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientset := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		k8s.JobSets: "JobSetList",
+		tenant.KueueResource(cfg.Tenant.KueueAPIVersion, "workloads"): "WorkloadList",
+	})
+	handler := New(cfg, verifier, tenant.New(clientset, dyn, cfg), k8s.New(clientset, dyn, cfg), nil, nil, Options{Store: phase4Store(t)})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	session := mcpWaitSession(t, ctx, "remote", server)
+	list, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ tool, description string }{
+		{"wait_for_devpod", mcp.WaitDevPodDescription},
+		{"wait_for_job", mcp.WaitJobDescription},
+		{"wait_for_workflow", mcp.WaitWorkflowDescription},
+	} {
+		index := slices.IndexFunc(list.Tools, func(tool *sdk.Tool) bool { return tool.Name == tc.tool })
+		if index < 0 {
+			t.Fatalf("tools/list omitted %s", tc.tool)
+		}
+		if list.Tools[index].Description != tc.description {
+			t.Errorf("%s description = %q, want the published wait contract", tc.tool, list.Tools[index].Description)
+		}
+	}
+}
+
+// The failure the issue is about: a replica that never came up. The wait settles on Failed
+// with no stop reason, admission or pod, the logs answer NOT_FOUND, and nothing in the flow
+// writes — over remote MCP and stdio alike.
+func TestMCPWaitForFailedDevPod(t *testing.T) {
+	for _, mode := range []string{"remote", "stdio"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cfg, err := config.Load("../../configs/server.example.yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Tenant.AutoApprove = true
+			cfg.Auth.DevStaticTokens = map[string]string{"alice-token": "alice"}
+			verifier, err := auth.NewStaticVerifier(cfg.Auth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			labels := map[string]string{"next-hephaestus.io/devpod": "studio", "next-hephaestus.io/kind": "devpod", "next-hephaestus.io/managed-by": "hephaestus"}
+			d := &apps.Deployment{ObjectMeta: meta.ObjectMeta{Name: "studio", Namespace: "u-alice", UID: "deployment", Labels: labels},
+				Status: apps.DeploymentStatus{Conditions: []apps.DeploymentCondition{{
+					Type:    apps.DeploymentReplicaFailure,
+					Status:  core.ConditionTrue,
+					Reason:  "FailedCreate",
+					Message: `pods "studio" is forbidden: exceeded quota`,
+				}}}}
+			clientset := fake.NewSimpleClientset(d)
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+				tenant.KueueResource(cfg.Tenant.KueueAPIVersion, "workloads"): "WorkloadList",
+			})
+			services := k8s.New(clientset, dyn, cfg)
+			handler := New(cfg, verifier, tenant.New(clientset, dyn, cfg), services, nil, nil, Options{Store: phase4Store(t)})
+			var mu sync.Mutex
+			var requests []string
+			counting := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				requests = append(requests, r.Method+" "+r.URL.Path)
+				mu.Unlock()
+				handler.ServeHTTP(w, r)
+			})
+			server := httptest.NewServer(counting)
+			defer server.Close()
+
+			session := mcpWaitSession(t, ctx, mode, server)
+
+			// The wait settles at once on Failed, and the observation carries no cause: the
+			// pod never came up, so stop_reason, admission and pod_name are all empty.
+			var failed api.DevPodInfo
+			result, err := session.CallTool(ctx, &sdk.CallToolParams{
+				Name: "wait_for_devpod", Arguments: map[string]any{"name": "studio", "timeout_seconds": 25},
+			})
+			if err != nil || result.IsError || len(result.Content) != 1 {
+				t.Fatalf("failed wait: %+v, %v", result, err)
+			}
+			if err := json.Unmarshal([]byte(result.Content[0].(*sdk.TextContent).Text), &failed); err != nil {
+				t.Fatalf("failed wait body: %v", err)
+			}
+			if failed.Status != "Failed" || failed.StopReason != "" || failed.PodName != "" || failed.Admission != nil {
+				t.Fatalf("failed wait = %+v, want Failed with no cause fields", failed)
+			}
+
+			// The logs tool says so instead of pretending to read a pod.
+			logs, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "get_devpod_logs", Arguments: map[string]any{"name": "studio"}})
+			if err != nil || !logs.IsError || len(logs.Content) != 1 ||
+				!strings.Contains(logs.Content[0].(*sdk.TextContent).Text, "NOT_FOUND") ||
+				!strings.Contains(logs.Content[0].(*sdk.TextContent).Text, "DevPod has no pod") {
+				t.Fatalf("logs for a podless DevPod = %+v, %v", logs, err)
+			}
+
+			// Nothing in the wait-and-inspect flow writes, so no DevPod gets recreated.
+			mu.Lock()
+			defer mu.Unlock()
+			for _, request := range requests {
+				if method, path, found := strings.Cut(request, " "); found && strings.HasPrefix(path, "/api/v1/devpods") && method != http.MethodGet {
+					t.Errorf("wait flow wrote to the DevPod: %s %s", method, path)
+				}
 			}
 		})
 	}
