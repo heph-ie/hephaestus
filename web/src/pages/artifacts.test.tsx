@@ -213,26 +213,27 @@ test("a refused whole delete refreshes the detail and the list, keeps the dialog
   // The dialog stays open for a deliberate second click; the sheet behind shows the phase.
   expect(within(confirm()).getByRole("button", { name: "Delete" })).toBeVisible()
   expect(await screen.findByText(/^importing$/i)).toBeVisible()
-  expect(await screen.findByText(/^importing$/i)).toBeVisible()
 })
 
 test("a refused version delete refreshes the sheet and the list, keeps the dialog's error, and never retries", async () => {
+  // quiet has no self-advancing phase, so the sheet does not poll: the second detail read can
+  // only be the explicit refresh the refusal performs.
   const refresh = vi.fn()
   const fetch = mockAPI({
     ["/api/v1/artifacts?type=dataset&limit=50&offset=0&group=lab"]: { artifacts: [], total: 0 },
-    ["/api/v1/artifacts/mixed?group=lab"]: detailPayload("mixed", { creator: true, owned: true }),
-    [`DELETE /api/v1/artifacts/mixed/versions/1`]: () => Response.json({ message: "artifact version is unavailable" }, { status: 409 }),
+    ["/api/v1/artifacts/quiet?group=lab"]: detailPayload("quiet", { creator: true, owned: true }),
+    [`DELETE /api/v1/artifacts/quiet/versions/1`]: () => Response.json({ message: "artifact version is unavailable" }, { status: 409 }),
   })
-  renderArtifacts(me, "/artifacts?selected=mixed", refresh)
+  renderArtifacts(me, "/artifacts?selected=quiet", refresh)
 
   const menu = await openVersionMenu(1)
   fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete version" }))
-  const confirm = () => screen.getByRole("dialog", { name: "Delete v1 of mixed?" })
+  const confirm = () => screen.getByRole("dialog", { name: "Delete v1 of quiet?" })
   fireEvent.click(await within(confirm()).findByRole("button", { name: "Delete version" }))
   expect(await within(confirm()).findByText("artifact version is unavailable")).toBeVisible()
-  const deletes = () => fetch.mock.calls.filter(([path, init]) => String(path) === "/api/v1/artifacts/mixed/versions/1" && init?.method === "DELETE").length
+  const deletes = () => fetch.mock.calls.filter(([path, init]) => String(path) === "/api/v1/artifacts/quiet/versions/1" && init?.method === "DELETE").length
   expect(deletes()).toBe(1)
-  expect(fetch.mock.calls.filter(([path]) => path === "/api/v1/artifacts/mixed?group=lab").length).toBeGreaterThanOrEqual(2)
+  expect(fetch.mock.calls.filter(([path]) => path === "/api/v1/artifacts/quiet?group=lab").length).toBeGreaterThanOrEqual(2)
   expect(refresh).toHaveBeenCalled()
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(deletes()).toBe(1)

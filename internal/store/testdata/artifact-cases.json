@@ -140,6 +140,17 @@
       "versions": [
         { "version": 1, "status": "approved", "import": "recovery_paused", "canRetryArchive": false }
       ]
+    },
+    {
+      "key": "quiet",
+      "tenant": "alice",
+      "owner": "alice",
+      "kind": "model",
+      "name": "quiet",
+      "pageOnly": false,
+      "versions": [
+        { "version": 1, "status": "private", "import": null, "canRetryArchive": false }
+      ]
     }
   ],
   "cases": [
@@ -431,6 +442,16 @@
       "expect": {
         "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": false, "advancing": false },
         "server": null
+      }
+    },
+    {
+      "id": "quiet-creator-v1-deletable",
+      "artifact": "quiet",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": true, "publishEnabled": true, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": false, "recoverable": false, "importable": true, "uploadable": true, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "ok", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "conflict" }
       }
     }
   ]
