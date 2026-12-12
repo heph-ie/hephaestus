@@ -17,7 +17,6 @@ import (
 	"github.com/heph-ie/hephaestus/internal/client"
 	"github.com/heph-ie/hephaestus/internal/config"
 	"github.com/heph-ie/hephaestus/internal/k8s"
-	"github.com/heph-ie/hephaestus/internal/mcp"
 	"github.com/heph-ie/hephaestus/internal/mcp/stdio"
 	"github.com/heph-ie/hephaestus/internal/tenant"
 	"github.com/heph-ie/hephaestus/pkg/api"
@@ -269,10 +268,12 @@ func TestMCPWaitToolDescriptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The expectations are literals, not the production constants: mutating a constant must
+	// turn this test red, so the published contract cannot drift unnoticed.
 	for _, tc := range []struct{ tool, description string }{
-		{"wait_for_devpod", mcp.WaitDevPodDescription},
-		{"wait_for_job", mcp.WaitJobDescription},
-		{"wait_for_workflow", mcp.WaitWorkflowDescription},
+		{"wait_for_devpod", "Wait until a DevPod settles — Running or Failed, or Stopped; a non-empty stop_reason settles even when the status field still disagrees — or return its latest status at the timeout. A timeout is a result, not a failure: keep calling with the same name and uid, and never create the DevPod because a wait timed out. After a stop, stop_reason and admission say why and get_devpod_logs reads the pod when there is one; a Failed replica whose pod never came up exposes no cause on the API — get_devpod_logs answers NOT_FOUND — and start_devpod resumes a manual or max_runtime stop"},
+		{"wait_for_job", "Wait until a job reaches Succeeded or Failed, or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to submit the job again. After a failure the job's pods carry their reasons and get_job_logs reads what they printed"},
+		{"wait_for_workflow", "Wait until an Argo workflow reaches Succeeded, Failed or Error — Error is terminal — or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to submit the workflow again. On a failed run the workflow's nodes carry the messages that say what broke"},
 	} {
 		index := slices.IndexFunc(list.Tools, func(tool *sdk.Tool) bool { return tool.Name == tc.tool })
 		if index < 0 {
@@ -353,12 +354,23 @@ func TestMCPWaitForFailedDevPod(t *testing.T) {
 				t.Fatalf("logs for a podless DevPod = %+v, %v", logs, err)
 			}
 
-			// Nothing in the wait-and-inspect flow writes, so no DevPod gets recreated.
+			// Nothing in the wait-and-inspect flow writes, so no DevPod gets recreated. The
+			// REST path only sees GETs, and the fake client's recorded actions show no
+			// deployment created or modified — a remote MCP tool call lands in-process, off
+			// the REST path the request log can watch.
 			mu.Lock()
-			defer mu.Unlock()
 			for _, request := range requests {
 				if method, path, found := strings.Cut(request, " "); found && strings.HasPrefix(path, "/api/v1/devpods") && method != http.MethodGet {
 					t.Errorf("wait flow wrote to the DevPod: %s %s", method, path)
+				}
+			}
+			mu.Unlock()
+			for _, action := range clientset.Actions() {
+				if action.GetResource().Resource != "deployments" {
+					continue
+				}
+				if action.GetVerb() == "create" || action.GetVerb() == "update" || action.GetVerb() == "patch" || action.GetVerb() == "delete" {
+					t.Errorf("wait flow mutated the DevPod deployment: %s %s", action.GetVerb(), action.GetResource().Resource)
 				}
 			}
 		})

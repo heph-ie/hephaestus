@@ -17,7 +17,7 @@ type workflowLogsInput struct {
 
 // The wait contracts the tools publish; the discovery test pins them verbatim.
 const (
-	WaitDevPodDescription   = "Wait until a DevPod settles — Running or Failed, or Stopped; a non-empty stop_reason settles even when the status field disagrees — or return its latest status at the timeout. A timeout is a result, not a failure: Pending or Queued means keep calling with the same name and uid, and never create the DevPod because a wait timed out. After a stop, stop_reason and admission say why; a Failed replica whose pod never came up exposes no cause on the API — get_devpod_logs answers NOT_FOUND — and start_devpod resumes a manual or max_runtime stop"
+	WaitDevPodDescription   = "Wait until a DevPod settles — Running or Failed, or Stopped; a non-empty stop_reason settles even when the status field still disagrees — or return its latest status at the timeout. A timeout is a result, not a failure: keep calling with the same name and uid, and never create the DevPod because a wait timed out. After a stop, stop_reason and admission say why and get_devpod_logs reads the pod when there is one; a Failed replica whose pod never came up exposes no cause on the API — get_devpod_logs answers NOT_FOUND — and start_devpod resumes a manual or max_runtime stop"
 	WaitWorkflowDescription = "Wait until an Argo workflow reaches Succeeded, Failed or Error — Error is terminal — or return its latest status at the timeout; a timeout is a result to continue from with the same name and uid, never a reason to submit the workflow again. On a failed run the workflow's nodes carry the messages that say what broke"
 )
 
