@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Switch } from "@/components/ui/switch"
 import { messageOf, mutate, resource, useQuery } from "@/lib/api"
-import type { ArtifactVersion } from "./artifacts"
+import type { ArtifactVersion } from "@/lib/artifacts"
 
 type Settings = { require_public_approval: boolean }
 

@@ -232,7 +232,15 @@ func TestArtifactLifecycleContract(t *testing.T) {
 				}
 			}
 			ctx := t.Context()
-			private := !strings.HasPrefix(art.Owner, "group/")
+			// The sheets and forms bind a personal version as me/ while it is private and under
+			// its owner's name once published, mirroring the source strings they offer.
+			specTarget := art.Versions[0]
+			for _, v := range art.Versions {
+				if v.Version == tc.Target {
+					specTarget = v
+				}
+			}
+			private := !strings.HasPrefix(art.Owner, "group/") && specTarget.Status != "approved"
 			ownerRef := art.Owner
 			if private {
 				ownerRef = "me"

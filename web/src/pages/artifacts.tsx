@@ -15,20 +15,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ApiError, get, messageOf, mutate, resource, useGroupQuery, useQuery, withGroup } from "@/lib/api"
-import { isImportTransferring } from "@/lib/status"
+import { artifactDeleteBlocked, bindableVersion, importReady, publishableVersion, versionAdvancing, versionDeletable, type ArtifactVersion } from "@/lib/artifacts"
 import type { PageProps } from "./overview"
 import { formatBytes } from "@/lib/format"
-
-export type ArtifactVersion = {
-  id: string
-  owner: string
-  name: string
-  type: "dataset" | "model"
-  version: number
-  status: string
-  size_bytes?: number
-  import?: { status: string; error?: string; can_retry_archive?: boolean }
-}
 
 type Artifact = {
   id: string
@@ -203,7 +192,7 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
   const selected = params.get("selected")
   const detail = useGroupQuery<Artifact>(resource("artifacts", selected ?? ""), group, get, {
     enabled: Boolean(selected),
-    refetchInterval: (query) => query.state.data?.versions.some((v) => isImportTransferring(v.import?.status ?? "")) ? convergencePollMs : false,
+    refetchInterval: (query) => query.state.data?.versions.some((v) => versionAdvancing(v)) ? convergencePollMs : false,
   })
   function select(id?: string) {
     const next = new URLSearchParams(params)
@@ -231,7 +220,7 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
   if (search.trim()) query.set("q", search.trim())
   if (tag.trim()) query.set("tag", tag.trim())
   const items = useGroupQuery<{ artifacts: Artifact[]; total: number }>(`/api/v1/artifacts?${query}`, group, undefined, {
-    refetchInterval: (query) => query.state.data?.artifacts.some((a) => a.versions.some((v) => isImportTransferring(v.import?.status ?? ""))) ? convergencePollMs : false,
+    refetchInterval: (query) => query.state.data?.artifacts.some((a) => a.versions.some((v) => versionAdvancing(v))) ? convergencePollMs : false,
   })
 
   async function save(path: string, method: "POST" | "DELETE" | "PATCH", message: string, data?: object) {
@@ -247,6 +236,9 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
       await save(path, "POST", message, data)
     } catch (err) {
       setError(messageOf(err))
+      // The refusal may mean the version moved on; show the phases it has now.
+      void detail.refetch()
+      refresh()
     } finally {
       setBusy(false)
     }
@@ -334,19 +326,23 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
             {a.owned && a.versions.some((version) => version.status === "approved") &&
               <Button size="sm" variant="outline" className="text-destructive" disabled={busy}
                 onClick={() => void update(resource("artifacts", a.id) + "/unpublish", "Artifact unpublished")}>Unpublish</Button>}
-            {(a.owned || me.role === "admin") && <Button size="sm" variant="outline" className="text-destructive" disabled={busy || a.versions.some((version) => version.status === "copying")}
+            {(a.owned || me.role === "admin") && <Button size="sm" variant="outline" className="text-destructive" disabled={busy || artifactDeleteBlocked(a)}
               onClick={(event) => openDialog({ action: "delete", artifact: a }, event.currentTarget)}>Delete</Button>}
           </div>}
           <DataTable columns={versionColumns} rowId={(v) => v.id} enableSorting={false} empty="No versions"
             data={a.versions.map((v) => {
-              const ready = !v.import || v.import.status === "imported"
-              const workload = v.status === "approved" || (a.creator && !groupOwned && v.status === "private" && ready)
+              const ready = importReady(v)
+              // The me/ branch of the server's binding would take any personal publish status;
+              // the sheet offers private versions to their creator only.
+              const workload = bindableVersion(v, a.owner) && (v.status === "approved" || a.creator)
               const upload = a.creator && v.status === "private" && (!v.import || v.import.can_retry_archive || v.import.status === "awaiting_upload")
-              const recover = a.creator && v.import?.status === "recovery_paused"
+              // The server reads the version under the caller's tenant and demands status
+              // private, so recovery stays with the creator of a personal artifact.
+              const recover = a.creator && v.status === "private" && v.import?.status === "recovery_paused"
               const importable = a.creator && v.status === "private" && !v.import
-              const publish = a.owned && (v.status === "private" || v.status === "rejected")
+              const publish = a.owned && publishableVersion(v)
               const withdraw = a.owned && (v.status === "pending_approval" || v.status === "rejected")
-              const deletable = a.owned && ["private", "failed", "rejected"].includes(v.status)
+              const deletable = a.owned && versionDeletable(v)
               const actions = <div className="flex justify-end gap-1">
                 {ready && <FileBrowser key={JSON.stringify([v.id, group])}
                   endpoint={`${resource("artifact-versions", v.id)}/files`} group={group}
@@ -414,7 +410,15 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
     }} />}
     {dialog?.action === "delete" && <ConfirmDialog title={`Delete ${dialog.artifact.name}?`} description="All versions will be deleted."
       submit="Delete" {...dialogControls} onConfirm={async () => {
-        await save(resource("artifacts", dialog.artifact.id), "DELETE", "Artifact deleted")
+        try {
+          await save(resource("artifacts", dialog.artifact.id), "DELETE", "Artifact deleted")
+        } catch (err) {
+          // A concurrent transfer refused the delete: show the phases the artifact has now and
+          // keep the dialog's error on display. Retrying stays a fresh click.
+          void detail.refetch()
+          refresh()
+          throw err
+        }
         select()
         dialogTrigger.current = null
       }} />}
@@ -432,7 +436,13 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
     {dialog?.action === "delete-version" && <ConfirmDialog title={`Delete v${dialog.version.version} of ${dialog.artifact.name}?`}
       description="The version's number is never reused. Its files stay where they are."
       submit="Delete version" {...dialogControls} onConfirm={async () => {
-        await save(resource("artifacts", dialog.artifact.id) + `/versions/${dialog.version.version}`, "DELETE", "Version deleted")
+        try {
+          await save(resource("artifacts", dialog.artifact.id) + `/versions/${dialog.version.version}`, "DELETE", "Version deleted")
+        } catch (err) {
+          void detail.refetch()
+          refresh()
+          throw err
+        }
         void detail.refetch()
       }} />}
   </section>
