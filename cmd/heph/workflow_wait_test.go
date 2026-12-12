@@ -74,6 +74,9 @@ func TestWorkflowWaitCLI(t *testing.T) {
 		{name: "error", status: "Error", diagnostic: "Error", args: wait, requests: []string{get, get}},
 		{name: "submit-wait", status: "Succeeded", args: submitWait, requests: []string{post, get, get}},
 		{name: "submit-async", status: "Running", args: submit, requests: []string{post}},
+		// A --uid names the run in every window, so a continued wait cannot follow a rebuild.
+		{name: "uid", status: "Succeeded", args: append(slices.Clone(wait), "--uid=u1"),
+			requests: []string{get + "&uid=u1", get + "&uid=u1"}},
 		// A local timeout prints the latest state, exits 124, and stops before another
 		// window: the deadline is checked between windows, so the first window is the
 		// smallest the server accepts.

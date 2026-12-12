@@ -137,7 +137,8 @@ func workflowCommand(client func() (*heph.Client, error)) *cobra.Command {
 			return err
 		}
 		if submitWait {
-			return waitForWorkflow(cmd.Context(), cmd, c, result.Name, submitWaitTimeout)
+			// The wait pins the submitted run: a same-name rebuild cannot hijack it.
+			return waitForWorkflow(cmd.Context(), cmd, c, result.Name, result.UID, submitWaitTimeout)
 		}
 		return printOutput(cmd, result)
 	}}
@@ -172,13 +173,15 @@ func workflowCommand(client func() (*heph.Client, error)) *cobra.Command {
 	list := jsonCommand(client, "ps", "List workflows", (*heph.Client).ListWorkflows)
 	list.Aliases = []string{"ls"}
 	var waitTimeout time.Duration
+	var uid string
 	wait := namedCommand(client, "wait", "Wait for a workflow to finish", func(ctx context.Context, c *heph.Client, cmd *cobra.Command, name string) error {
 		if waitTimeout < 0 {
 			return fmt.Errorf("--wait-timeout must be non-negative")
 		}
-		return waitForWorkflow(ctx, cmd, c, name, waitTimeout)
+		return waitForWorkflow(ctx, cmd, c, name, uid, waitTimeout)
 	})
 	wait.Flags().DurationVar(&waitTimeout, "wait-timeout", 0, "maximum time to wait (0 means unlimited)")
+	wait.Flags().StringVar(&uid, "uid", "", "require this live workflow UID")
 	command.AddCommand(submit, logs, list, wait,
 		namedCommand(client, "get", "Show workflow and node status", func(ctx context.Context, c *heph.Client, cmd *cobra.Command, name string) error {
 			result, err := c.GetWorkflow(ctx, name)
@@ -200,12 +203,16 @@ func workflowCommand(client func() (*heph.Client, error)) *cobra.Command {
 	return command
 }
 
-func waitForWorkflow(ctx context.Context, cmd *cobra.Command, c *heph.Client, name string, timeout time.Duration) error {
+// waitForWorkflow waits for a workflow, prints the latest state, and maps a local timeout to
+// exit 124 like the job wait. A uid pins the run: a same-name rebuild answers CONFLICT instead
+// of silently following the new one.
+func waitForWorkflow(ctx context.Context, cmd *cobra.Command, c *heph.Client, name, uid string, timeout time.Duration) error {
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
+	ctx = api.WithExpectedJobUID(ctx, uid)
 	result, err := c.WaitWorkflowWindow(ctx, name, 0)
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("waiting for workflow %q: %w", name, err)

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/heph-ie/hephaestus/internal/auth"
 	"github.com/heph-ie/hephaestus/internal/client"
 	"github.com/heph-ie/hephaestus/internal/config"
@@ -19,6 +18,7 @@ import (
 	"github.com/heph-ie/hephaestus/internal/mcp/stdio"
 	"github.com/heph-ie/hephaestus/internal/tenant"
 	"github.com/heph-ie/hephaestus/pkg/api"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"

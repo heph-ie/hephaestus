@@ -164,9 +164,11 @@ func devCommand(client func() (*heph.Client, error)) *cobra.Command {
 }
 
 // devWaitCommand waits until a DevPod settles: Running, or stopped for any reason. A timed-out
-// wait exits 124 like the job wait.
+// wait exits 124 like the job wait, and a uid pins the instance so the continued wait cannot
+// follow a same-name rebuild.
 func devWaitCommand(client func() (*heph.Client, error)) *cobra.Command {
 	var waitTimeout time.Duration
+	var uid string
 	wait := &cobra.Command{
 		Use: "wait name", Short: "Wait for a development pod to settle", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -183,7 +185,7 @@ func devWaitCommand(client func() (*heph.Client, error)) *cobra.Command {
 				ctx, cancel = context.WithTimeout(ctx, waitTimeout)
 				defer cancel()
 			}
-			pod, err := c.WaitDevPod(ctx, args[0], "", 0)
+			pod, err := c.WaitDevPod(ctx, args[0], uid, 0)
 			if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}
@@ -197,6 +199,7 @@ func devWaitCommand(client func() (*heph.Client, error)) *cobra.Command {
 		},
 	}
 	wait.Flags().DurationVar(&waitTimeout, "wait-timeout", 0, "maximum time to wait (0 means unlimited)")
+	wait.Flags().StringVar(&uid, "uid", "", "require this live DevPod UID")
 	return wait
 }
 
