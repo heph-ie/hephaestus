@@ -1,0 +1,333 @@
+{
+  "serverOnly": [
+    "an upload whose staging object is not yet cleaned refuses version deletion until the expiry sweep clears it (artifact_uploads.cleaned); the fixture marks uploads cleaned so the import-state rules stand alone",
+    "a recovery retry only answers under the group the import originally ran in (artifact_imports.group_id); the API payload does not carry that group",
+    "publishing is refused while the owning group is archived",
+    "a caller who cannot see a version of another user's personal artifact gets the same refusal as a missing artifact"
+  ],
+  "narrowings": [
+    "the server's me/ binding branch accepts any publish status of a personal version; the UI deliberately offers private and approved only",
+    "platform admins may publish personal artifacts and delete any artifact server-side; the UI gates manage actions on the owned flag"
+  ],
+  "artifacts": [
+    {
+      "key": "mixed",
+      "tenant": "alice",
+      "owner": "alice",
+      "kind": "model",
+      "name": "mixed",
+      "pageOnly": false,
+      "versions": [
+        { "version": 1, "status": "private", "import": null, "canRetryArchive": false },
+        { "version": 2, "status": "private", "import": "awaiting_upload", "canRetryArchive": false },
+        { "version": 3, "status": "private", "import": "importing", "canRetryArchive": false },
+        { "version": 4, "status": "private", "import": "imported", "canRetryArchive": false },
+        { "version": 5, "status": "private", "import": "recovery_paused", "canRetryArchive": false },
+        { "version": 6, "status": "private", "import": "failed", "canRetryArchive": true },
+        { "version": 7, "status": "failed", "import": null, "canRetryArchive": false },
+        { "version": 8, "status": "rejected", "import": null, "canRetryArchive": false },
+        { "version": 9, "status": "pending_approval", "import": null, "canRetryArchive": false },
+        { "version": 10, "status": "approved", "import": null, "canRetryArchive": false }
+      ]
+    },
+    {
+      "key": "plain",
+      "tenant": "alice",
+      "owner": "alice",
+      "kind": "model",
+      "name": "plain",
+      "pageOnly": false,
+      "versions": [
+        { "version": 1, "status": "approved", "import": null, "canRetryArchive": false }
+      ]
+    },
+    {
+      "key": "copyingSet",
+      "tenant": "alice",
+      "owner": "alice",
+      "kind": "model",
+      "name": "copying",
+      "pageOnly": false,
+      "versions": [
+        { "version": 1, "status": "copying", "import": null, "canRetryArchive": false }
+      ]
+    },
+    {
+      "key": "team",
+      "tenant": "alice",
+      "owner": "group/lab",
+      "kind": "model",
+      "name": "team",
+      "pageOnly": false,
+      "versions": [
+        { "version": 1, "status": "approved", "import": null, "canRetryArchive": false },
+        { "version": 2, "status": "private", "import": null, "canRetryArchive": false }
+      ]
+    },
+    {
+      "key": "wip",
+      "tenant": "alice",
+      "owner": "group/lab",
+      "kind": "model",
+      "name": "wip",
+      "pageOnly": false,
+      "versions": [
+        { "version": 1, "status": "private", "import": "importing", "canRetryArchive": false }
+      ]
+    },
+    {
+      "key": "unknown",
+      "tenant": "alice",
+      "owner": "alice",
+      "kind": "model",
+      "name": "unknown",
+      "pageOnly": true,
+      "versions": [
+        { "version": 1, "status": "archived", "import": null, "canRetryArchive": false },
+        { "version": 2, "status": "private", "import": "resuming", "canRetryArchive": false }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "mixed-creator-v1-no-import",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": true, "publishEnabled": true, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": true, "recoverable": false, "importable": true, "uploadable": true, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "mixed-creator-v2-awaiting-upload",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 2,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": true, "browse": false, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "conflict", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "mixed-creator-v3-importing",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 3,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": false, "advancing": true },
+        "server": { "binding": "not_found", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "conflict", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "mixed-creator-v4-imported",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 4,
+      "expect": {
+        "web": { "bindable": true, "publishable": true, "publishEnabled": true, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "mixed-creator-v5-recovery-paused",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 5,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": true, "importable": false, "uploadable": false, "browse": false, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "conflict", "resumeRecovery": "ok" }
+      }
+    },
+    {
+      "id": "mixed-creator-v6-import-failed",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 6,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": false, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": true, "browse": false, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "conflict", "deleteVersion": "ok", "publish": "conflict", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "mixed-creator-v7-copy-failed",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 7,
+      "expect": {
+        "web": { "bindable": true, "publishable": true, "publishEnabled": true, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "mixed-creator-v8-rejected",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 8,
+      "expect": {
+        "web": { "bindable": true, "publishable": true, "publishEnabled": true, "withdrawable": true, "versionDeletable": true, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "mixed-creator-v9-pending-approval",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 9,
+      "expect": {
+        "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": true, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "mixed-creator-v10-approved",
+      "artifact": "mixed",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 10,
+      "expect": {
+        "web": { "bindable": true, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "mixed-member-v3-importing",
+      "artifact": "mixed",
+      "actor": { "username": "carol", "tenant": "carol", "creator": false, "owned": false, "role": "member" },
+      "target": 3,
+      "expect": {
+        "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": false, "advancing": true },
+        "server": { "binding": "not_found", "deleteArtifact": "unavailable", "deleteVersion": "unavailable", "publish": "unavailable", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "mixed-admin-v3-importing",
+      "artifact": "mixed",
+      "actor": { "username": "admin", "tenant": "admin", "creator": false, "owned": false, "role": "admin" },
+      "target": 3,
+      "expect": {
+        "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": false, "advancing": true },
+        "server": { "binding": "not_found", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "conflict", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "plain-creator-v1-approved",
+      "artifact": "plain",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "ok", "deleteVersion": "unavailable", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "copying-set-creator-v1-copying",
+      "artifact": "copyingSet",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": true },
+        "server": { "binding": "ok", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "team-creator-v1-approved",
+      "artifact": "team",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "ok", "deleteVersion": "unavailable", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "team-creator-v2-private",
+      "artifact": "team",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 2,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": true, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": false, "recoverable": false, "importable": true, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "ok", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "team-lab-admin-v1-approved",
+      "artifact": "team",
+      "actor": { "username": "bob", "tenant": "bob", "creator": false, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "ok", "deleteVersion": "unavailable", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "team-lab-admin-v2-private",
+      "artifact": "team",
+      "actor": { "username": "bob", "tenant": "bob", "creator": false, "owned": true, "role": "member" },
+      "target": 2,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": true, "withdrawable": false, "versionDeletable": true, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "ok", "deleteVersion": "ok", "publish": "ok", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "team-member-v1-approved",
+      "artifact": "team",
+      "actor": { "username": "carol", "tenant": "carol", "creator": false, "owned": false, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": true, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "ok", "deleteArtifact": "unavailable", "deleteVersion": "unavailable", "publish": "unavailable", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "team-member-v2-private",
+      "artifact": "team",
+      "actor": { "username": "carol", "tenant": "carol", "creator": false, "owned": false, "role": "member" },
+      "target": 2,
+      "expect": {
+        "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "unavailable", "deleteVersion": "unavailable", "publish": "unavailable", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "team-admin-v2-private",
+      "artifact": "team",
+      "actor": { "username": "admin", "tenant": "admin", "creator": false, "owned": false, "role": "admin" },
+      "target": 2,
+      "expect": {
+        "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": false, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": { "binding": "not_found", "deleteArtifact": "ok", "deleteVersion": "unavailable", "publish": "unavailable", "resumeRecovery": "unavailable" }
+      }
+    },
+    {
+      "id": "wip-creator-v1-importing",
+      "artifact": "wip",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": false, "advancing": true },
+        "server": { "binding": "not_found", "deleteArtifact": "conflict", "deleteVersion": "unavailable", "publish": "conflict", "resumeRecovery": "conflict" }
+      }
+    },
+    {
+      "id": "unknown-creator-v1-status",
+      "artifact": "unknown",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 1,
+      "expect": {
+        "web": { "bindable": false, "publishable": false, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": true, "advancing": false },
+        "server": null
+      }
+    },
+    {
+      "id": "unknown-creator-v2-import-status",
+      "artifact": "unknown",
+      "actor": { "username": "alice", "tenant": "alice", "creator": true, "owned": true, "role": "member" },
+      "target": 2,
+      "expect": {
+        "web": { "bindable": false, "publishable": true, "publishEnabled": false, "withdrawable": false, "versionDeletable": false, "artifactDeleteBlocked": true, "recoverable": false, "importable": false, "uploadable": false, "browse": false, "advancing": false },
+        "server": null
+      }
+    }
+  ]
+}
