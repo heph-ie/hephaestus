@@ -34,6 +34,29 @@ export function publishableVersion(v: VersionLike): boolean {
   return ["private", "rejected", "failed"].includes(v.status)
 }
 
+// WithdrawArtifactVersion returns pending and rejected publications to private.
+export function withdrawableVersion(v: VersionLike, actor: { owned?: boolean }): boolean {
+  return actor.owned === true && ["pending_approval", "rejected"].includes(v.status)
+}
+
+// The server's recovery path reads the version under the caller's tenant and demands status
+// private, so recovery stays with the creator of a personal artifact.
+export function recoverableVersion(v: VersionLike, actor: { creator?: boolean }): boolean {
+  return actor.creator === true && v.status === "private" && v.import?.status === "recovery_paused"
+}
+
+// StartArtifactImport fills a private version that has no import yet.
+export function importableVersion(v: VersionLike, actor: { creator?: boolean }): boolean {
+  return actor.creator === true && v.status === "private" && !v.import
+}
+
+// The upload session awaits the client's archive, retries a failed one, or reuses the
+// awaiting state.
+export function uploadableVersion(v: VersionLike, actor: { creator?: boolean }): boolean {
+  return actor.creator === true && v.status === "private" &&
+    (!v.import || v.import.can_retry_archive || v.import.status === "awaiting_upload")
+}
+
 // DeleteArtifactVersion: publish status private, failed or rejected, no import still running
 // or waiting, and no upload the sweep has not cleaned — that last check is server-only. An
 // unknown status or import state offers nothing.

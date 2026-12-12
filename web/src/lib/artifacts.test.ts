@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs"
 import { expect, test } from "vitest"
-import { artifactDeleteBlocked, bindableVersion, importReady, versionAdvancing, versionDeletable } from "./artifacts"
+import {
+  artifactDeleteBlocked, bindableVersion, importReady, importableVersion, publishableVersion,
+  recoverableVersion, uploadableVersion, versionAdvancing, versionDeletable, withdrawableVersion,
+} from "./artifacts"
 
 // The contract table the store tests run on drives the web predicates too: same samples, same
-// expectations, one source in internal/store/testdata. Vitest runs from web/, so the table is
-// one directory up.
+// expectations, one source in internal/store/testdata. Every expectation is compared against a
+// production predicate — none are recomputed here — so mutating a rule turns these red.
 type CaseFile = {
   artifacts: { key: string; owner: string; versions: { version: number; status: string; import?: string | null; canRetryArchive?: boolean }[] }[]
   cases: {
@@ -28,20 +31,18 @@ test.each(spec.cases.map((c) => [c.id, c] as const))("contract %s", (_, c) => {
   const versions = artifact.versions.map(asPayload)
   const version = versions.find((v) => v.version === c.target)!
   const e = c.expect.web
-  const creator = c.actor.creator
-  const owned = c.actor.owned
+  const actor = { creator: c.actor.creator, owned: c.actor.owned }
   const ready = importReady(version)
   expect(ready, "browse").toBe(e.browse)
   // The sheet offers private versions of personal artifacts to their creator alone.
-  expect(bindableVersion(version, artifact.owner) && (version.status === "approved" || creator), "bindable").toBe(e.bindable)
-  expect(owned && ["private", "rejected", "failed"].includes(version.status), "publishable").toBe(e.publishable)
-  expect(owned && ["private", "rejected", "failed"].includes(version.status) && ready, "publishEnabled").toBe(e.publishEnabled)
-  expect(owned && ["pending_approval", "rejected"].includes(version.status), "withdrawable").toBe(e.withdrawable)
-  expect(owned && versionDeletable(version), "versionDeletable").toBe(e.versionDeletable)
+  expect(bindableVersion(version, artifact.owner) && (version.status === "approved" || actor.creator), "bindable").toBe(e.bindable)
+  expect(actor.owned && publishableVersion(version), "publishable").toBe(e.publishable)
+  expect(actor.owned && publishableVersion(version) && ready, "publishEnabled").toBe(e.publishEnabled)
+  expect(withdrawableVersion(version, actor), "withdrawable").toBe(e.withdrawable)
+  expect(actor.owned && versionDeletable(version), "versionDeletable").toBe(e.versionDeletable)
   expect(artifactDeleteBlocked({ versions }), "artifactDeleteBlocked").toBe(e.artifactDeleteBlocked)
-  expect(creator && version.status === "private" && version.import?.status === "recovery_paused", "recoverable").toBe(e.recoverable)
-  expect(creator && version.status === "private" && !version.import, "importable").toBe(e.importable)
-  expect(creator && version.status === "private" &&
-    (!version.import || version.import.can_retry_archive || version.import.status === "awaiting_upload"), "uploadable").toBe(e.uploadable)
+  expect(recoverableVersion(version, actor), "recoverable").toBe(e.recoverable)
+  expect(importableVersion(version, actor), "importable").toBe(e.importable)
+  expect(uploadableVersion(version, actor), "uploadable").toBe(e.uploadable)
   expect(versionAdvancing(version), "advancing").toBe(e.advancing)
 })

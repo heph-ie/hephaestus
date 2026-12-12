@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ApiError, get, messageOf, mutate, resource, useGroupQuery, useQuery, withGroup } from "@/lib/api"
-import { artifactDeleteBlocked, bindableVersion, importReady, publishableVersion, versionAdvancing, versionDeletable, type ArtifactVersion } from "@/lib/artifacts"
+import { artifactDeleteBlocked, bindableVersion, importReady, importableVersion, publishableVersion, recoverableVersion, uploadableVersion, versionAdvancing, versionDeletable, withdrawableVersion, type ArtifactVersion } from "@/lib/artifacts"
 import type { PageProps } from "./overview"
 import { formatBytes } from "@/lib/format"
 
@@ -335,13 +335,11 @@ export function Artifacts({ refresh, me, group, scope }: PageProps) {
               // The me/ branch of the server's binding would take any personal publish status;
               // the sheet offers private versions to their creator only.
               const workload = bindableVersion(v, a.owner) && (v.status === "approved" || a.creator)
-              const upload = a.creator && v.status === "private" && (!v.import || v.import.can_retry_archive || v.import.status === "awaiting_upload")
-              // The server reads the version under the caller's tenant and demands status
-              // private, so recovery stays with the creator of a personal artifact.
-              const recover = a.creator && v.status === "private" && v.import?.status === "recovery_paused"
-              const importable = a.creator && v.status === "private" && !v.import
+              const upload = uploadableVersion(v, a)
+              const recover = recoverableVersion(v, a)
+              const importable = importableVersion(v, a)
               const publish = a.owned && publishableVersion(v)
-              const withdraw = a.owned && (v.status === "pending_approval" || v.status === "rejected")
+              const withdraw = withdrawableVersion(v, a)
               const deletable = a.owned && versionDeletable(v)
               const actions = <div className="flex justify-end gap-1">
                 {ready && <FileBrowser key={JSON.stringify([v.id, group])}
