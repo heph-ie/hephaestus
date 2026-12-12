@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	metadatafake "k8s.io/client-go/metadata/fake"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/utils/ptr"
 )
 
 func TestDeleteExpiredGitCredentials(t *testing.T) {
@@ -248,10 +249,39 @@ func TestWorkloadOwnerLiveKeepsSecretsBeforeSync(t *testing.T) {
 	if err := manager.Observer.ConfigureWorkloadCache(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The cache would call these owners finished — a terminal JobSet, a finished Workflow and
+	// a scaled-in DevPod — but the informers have never synced, so their indexes are seeded
+	// by hand. An unsynced cache must keep the Secret even when its own stale index would
+	// answer dead; deleting the HasSynced guard turns these assertions red.
+	deadSet := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": jobSetVersion, "kind": jobSetKind,
+		"metadata": map[string]any{"name": "deadset", "namespace": "u-alice", "uid": "uid-deadset"},
+		"status":   map[string]any{"terminalState": "Failed"},
+	}}
+	deadFlow := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": workflowVersion, "kind": "Workflow",
+		"metadata": map[string]any{"name": "deadflow", "namespace": "u-alice", "uid": "uid-deadflow"},
+		"status":   map[string]any{"phase": "Succeeded"},
+	}}
+	deadPod := &apps.Deployment{ObjectMeta: meta.ObjectMeta{Name: "deadpod", Namespace: "u-alice", UID: types.UID("uid-deadpod"),
+		Annotations: map[string]string{stopReason: ""}}, Spec: apps.DeploymentSpec{Replicas: ptr.To(int32(0))}}
+	if err := manager.Observer.workloadCache.resources[JobSets].GetIndexer().Add(deadSet); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Observer.workloadCache.resources[Workflows].GetIndexer().Add(deadFlow); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Observer.workloadCache.deployments.GetIndexer().Add(deadPod); err != nil {
+		t.Fatal(err)
+	}
 	for _, owner := range []meta.OwnerReference{
 		{Kind: jobSetKind, APIVersion: jobSetVersion, Name: "running", UID: "uid-running"},
 		{Kind: "Workflow", APIVersion: workflowVersion, Name: "flowing", UID: "uid-flowing"},
 		{Kind: "Deployment", APIVersion: "apps/v1", Name: "live", UID: "uid-live"},
+		// The stale index says these are dead; before the first sync the rule keeps them.
+		{Kind: jobSetKind, APIVersion: jobSetVersion, Name: "deadset", UID: "uid-deadset"},
+		{Kind: "Workflow", APIVersion: workflowVersion, Name: "deadflow", UID: "uid-deadflow"},
+		{Kind: "Deployment", APIVersion: "apps/v1", Name: "deadpod", UID: "uid-deadpod"},
 	} {
 		if !manager.Observer.workloadOwnerLive("u-alice", owner) {
 			t.Errorf("unsynced cache declared %s %s dead", owner.Kind, owner.Name)
